@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="my"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ချေးငွေစာရင်း</title>
+<meta name="claude:search" content="ငွေတိုးချေးစာရင်း မှတ်တမ်း app. A loan ledger in Burmese where a lender records borrowers, monthly interest and repayments, and sees what is owed today. Green ledger-book style.">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef4ef;--card:#fff;--ink:#17291f;--mute:#53685b;--line:#b9cfc0;--main:#17603f;--on:#fff;--red:#a92f2f}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#101a14;--card:#19261e;--ink:#e6efe8;--mute:#9fb3a6;--line:#34493b;--main:#74c99c;--on:#0d2116;--red:#ff928b}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#101a14;--card:#19261e;--ink:#e6efe8;--mute:#9fb3a6;--line:#34493b;--main:#74c99c;--on:#0d2116;--red:#ff928b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.9 "Noto Sans Myanmar",sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem;margin:1.5rem 0 .5rem}
+.sum,.loan,form.new{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem;margin:.6rem 0}
+.sum{border-top:6px solid var(--main)}
+.row{display:flex;justify-content:space-between;gap:.5rem;border-bottom:1px solid var(--line)}
+label{display:block;color:var(--mute)}
+input,button{font:inherit;border-radius:6px;border:1px solid var(--line);padding:.35rem .6rem;background:var(--card);color:var(--ink);width:100%}
+button{background:var(--main);color:var(--on);border:0;margin-top:.5rem;cursor:pointer}
+button.alt{background:none;color:var(--red);width:auto;padding:0}
+button:disabled{opacity:.5}
+summary{cursor:pointer;color:var(--main)}
+#msg{color:var(--red)}small{color:var(--mute)}
+</style><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#17603f"><link rel="apple-touch-icon" href="icon-192.png">
+</head><body><main>
+<h1>ချေးငွေစာရင်း</h1>
+<small id="where">ဖွင့်နေသည်…</small>
+<div class="sum" id="sum"></div>
+<p id="msg" role="alert"></p>
+<details id="add"><summary>ချေးငွေအသစ် ထည့်ရန်</summary>
+<form class="new" id="f">
+<label>ချေးသူအမည်<input name="n" required></label>
+<label>ဖုန်း<input name="ph" type="tel"></label>
+<label>ချေးငွေ (ကျပ်)<input name="p" type="number" min="1" required></label>
+<label>တစ်လအတိုး (%)<input name="r" type="number" min="0" step="0.01" required></label>
+<label>ချေးသည့်ရက်<input name="d" type="date" required></label>
+<button id="save" disabled>ချေးငွေ သိမ်းမည်</button>
+</form></details>
+<h2>ချေးထားသူများ</h2>
+<input id="q" type="search" placeholder="အမည်ဖြင့် ရှာရန်" aria-label="အမည်ဖြင့် ရှာရန်">
+<div id="list"></div>
+<small>ချေးသည့်ရက်မှ တစ်လပြည့်တိုင်း ကျန်အရင်းပေါ်တွင် အတိုးတစ်လစာ ပေါင်းသည်။ ပြန်ဆပ်ငွေကို အတိုးအရင်ဖြတ်ပြီး ပိုငွေကို အရင်းမှ နုတ်သည်။</small>
+<p><button id="bk">စာရင်း backup သိမ်းမည်</button><label>Backup ဖိုင် ပြန်သွင်းရန်<input id="rs" type="file" accept=".json"></label></p>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const ks=n=>Math.round(n).toLocaleString('en-US')+' ကျပ်';
+let loans={},db=null,path='';
+function calc(l){
+  let bal=l.p,due=0,k=1;
+  const [y,m,dd]=l.d.split('-').map(Number);
+  const month=n=>new Date(Date.UTC(y,m-1+n,Math.min(dd,new Date(Date.UTC(y,m+n,0)).getUTCDate()))).toISOString().slice(0,10);
+  const step=to=>{while(month(k)<=to){due+=bal*l.r/100;k++}};
+  [...l.pays].sort((a,b)=>a.d.localeCompare(b.d)).forEach(x=>{step(x.d);const i=Math.min(due,x.a);due-=i;bal=Math.max(0,bal-(x.a-i))});
+  step(today());return{bal,due,total:bal+due};
+}
+function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
+function row(k,v){const r=el('div',null,'row');r.append(el('span',k),el('strong',v));return r}
+function render(){
+  const all=Object.entries(loans).sort((a,b)=>calc(b[1]).total-calc(a[1]).total);
+  let b=0,i=0;all.forEach(([,l])=>{const c=calc(l);b+=c.bal;i+=c.due});
+  $('#sum').replaceChildren(row('ကျန်အရင်း',ks(b)),row('ရရန်ရှိသော အတိုး',ks(i)),row('စုစုပေါင်း ရရန်',ks(b+i)));
+  const open=new Set([...document.querySelectorAll('.loan details[open]')].map(e=>e.dataset.id));
+  const q=$('#q').value.trim().toLowerCase();
+  const shown=all.filter(([,l])=>l.n.toLowerCase().includes(q));
+  $('#list').replaceChildren(...shown.map(([id,l])=>{
+    const c=calc(l),box=el('div',null,'loan');
+    box.append(el('strong',l.n+(l.ph?' ('+l.ph+')':'')),el('br'),el('small',`${l.d} တွင် ${ks(l.p)}၊ တစ်လ ${l.r}%`),
+      row('ကျန်အရင်း',ks(c.bal)),row('အတိုး',ks(c.due)),row(c.total<1?'ကျေပြီး':'ဒီနေ့ ပေးရန်',ks(c.total)));
+    const d=el('details');d.dataset.id=id;d.open=open.has(id);d.append(el('summary','ပြန်ဆပ်ငွေ / အသေးစိတ်'));
+    const amt=el('input');amt.type='number';amt.min=1;amt.placeholder='ဆပ်ငွေ (ကျပ်)';
+    const day=el('input');day.type='date';day.value=today();
+    const pay=el('button','ဆပ်ငွေ မှတ်မည်');
+    pay.onclick=()=>{const a=+amt.value;
+      if(!(a>0&&a<=Math.ceil(c.total)))return say('ဆပ်ငွေသည် ၀ ထက်ကြီးပြီး ပေးရန်ငွေထက် မပိုရပါ။');
+      const last=l.pays.reduce((m,x)=>x.d>m?x.d:m,l.d);
+      if(!day.value||day.value<last||day.value>today())return say('ရက်စွဲသည် '+last+' နှင့် ဒီနေ့ကြား ဖြစ်ရပါမည်။');
+      save(id,{...l,pays:[...l.pays,{d:day.value,a}]})};
+    d.append(amt,day,pay,...l.pays.map(x=>row(x.d,ks(x.a))));
+    const del=el('button','ဤစာရင်းကို ဖျက်မည်','alt');
+    del.onclick=()=>{if(del.dataset.sure)return save(id,null);del.dataset.sure=1;del.textContent='သေချာပါက ထပ်နှိပ်ပါ'};
+    d.append(del);box.append(d);return box;
+  }));
+  if(!shown.length)$('#list').append(el('p',all.length?'ဤအမည်ဖြင့် မတွေ့ပါ။':'စာရင်းမရှိသေးပါ။ အပေါ်မှ ချေးငွေအသစ် ထည့်ပါ။'));
+}
+const say=t=>$('#msg').textContent=t;
+async function save(id,l){
+  say('');
+  try{
+    if(db){const ref=db.doc(path+'/'+id);await(l?ref.set(l):ref.delete())}
+    const next={...loans};l?next[id]=l:delete next[id];
+    if(!db)localStorage.setItem('loans',JSON.stringify(next));
+    loans=next;render();return true;
+  }catch(e){say('သိမ်း၍ မရပါ။ ထပ်ကြိုးစားပါ။');return false}
+}
+$('#q').oninput=render;
+$('#f').onsubmit=async e=>{
+  e.preventDefault();const f=e.target.elements;
+  if(f.d.value>today())return say('ချေးသည့်ရက်သည် ဒီနေ့ထက် မကျော်ရပါ။');
+  $('#save').disabled=true;
+  if(await save('L'+Date.now(),{n:f.n.value.trim(),ph:f.ph.value.trim(),p:+f.p.value,r:+f.r.value,d:f.d.value,pays:[]})){e.target.reset();f.d.value=today();$('#add').open=false}
+  $('#save').disabled=false;
+};
+function ready(t){$('#where').textContent=t;$('#save').disabled=false;render()}
+(async()=>{
+  $('#f').elements.d.value=today();
+  const c=window.claude;
+  const [d,u]=c?await Promise.all([c.use('db'),c.use('user')]):[];
+  if(d&&u){
+    try{
+      path='data/users/'+await u.id();db=d;
+      db.collection(path).onSnapshot(s=>{loans={};s.docs.forEach(x=>loans[x.id]=x.data());ready('သင့်အကောင့်တွင် သိမ်းထားသည်')},
+        ()=>say('စာရင်းကို ဖတ်၍မရပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပါ။'));
+    }catch(e){say('စာရင်းကို ဖတ်၍မရပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပါ။')}
+  }else{
+    try{loans=JSON.parse(localStorage.getItem('loans'))||{}}catch(e){}
+    ready('ဤစက်တွင်သာ သိမ်းထားသည်');
+  }
+})();
+$('#bk').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(loans)],{type:'application/json'}));a.download='loans-'+today()+'.json';a.click()};
+$('#rs').onchange=async e=>{try{const x=JSON.parse(await e.target.files[0].text());
+  if(!Object.values(x).every(l=>typeof l.n=='string'&&l.p>0&&l.r>=0&&l.d&&Array.isArray(l.pays)))throw 0;
+  const next={...loans,...x};localStorage.setItem('loans',JSON.stringify(next));loans=next;render();say('ပြန်သွင်းပြီးပါပြီ။')}catch(err){say('ဤဖိုင်ကို သွင်း၍မရပါ။')}e.target.value=''};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
